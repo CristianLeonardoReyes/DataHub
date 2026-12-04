@@ -16,7 +16,8 @@ tocó. La historia la guarda git._
 - **PostgreSQL local** (15.4, base `datahub`, usuario `datahub_dev`, clave en `pgpass.conf`): aplicadas
   `2026-12-04_01_postgresql_tablas`, `_02_postgresql_funciones`, `_03_supabase_seguridad` + `dev_datos_prueba.sql`.
   **Supabase:** el compañero crea el proyecto y ejecuta las 3 migraciones en el SQL Editor; luego
-  `ConnectionStrings:DataHub` (Session pooler, `SSL Mode=Require`) en local y Azure. Sin verificar aún.
+  `ConnectionStrings:DataHub` (Session pooler, `SSL Mode=Require;Maximum Pool Size=10`, ver README) en
+  local y Azure. DAT-254: sin cambios de código; falta cadena real y prueba contra Supabase.
   `db/mysql/` guarda lo de MySQL (referencia). Falta regenerar `db/Tablas` y `db/Procedimientos` en PG.
 - 5 capas; solo funciones PG (`<prefijo>_<verbo><Calificador>`, `ci_ai`, `SETOF refcursor` para varios
   resultados); ProblemDetails (23505 → 409, 45000 → 503); `/health`.

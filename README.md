@@ -106,7 +106,9 @@ solo ejecuta la semilla (punto 3) si necesitas tu propio usuario.
 2. Semilla del punto 3 en el mismo SQL Editor.
 3. Cadena de conexión: **Connect** → **Session pooler** (IPv4, puerto 5432; no usar el
    *Transaction pooler* 6543). En formato Npgsql:
-   `Host=<host del pooler>;Port=5432;Database=postgres;Username=postgres.<ref del proyecto>;Password=<clave>;SSL Mode=Require`
+   `Host=<host del pooler>;Port=5432;Database=postgres;Username=postgres.<ref del proyecto>;Password=<clave>;SSL Mode=Require;Maximum Pool Size=10`
+   `Maximum Pool Size` queda por debajo del *Pool Size* del Session pooler (Database → Settings;
+   15 en el plan gratuito): Npgsql abre hasta 100 por defecto y el pooler rechazaría el exceso.
 
 **En un PostgreSQL propio** (local o servidor):
 
