@@ -4,19 +4,19 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
 /// <summary>Módulo 6: metadata y etiquetas de páginas (RF-MET-01..04).</summary>
-public class MetadataTests : IClassFixture<MySqlFixture>, IAsyncDisposable
+public class MetadataTests : IClassFixture<BaseDatosFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public MetadataTests(MySqlFixture db)
+    public MetadataTests(BaseDatosFixture db)
     {
         _db = db;
         _factory = new ApiFactory(db.ConnectionString);
@@ -70,11 +70,11 @@ public class MetadataTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     {
         var correo = Correo();
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
             new { id, hash = TokenUtil.Hash(token) });
         Assert.Equal(HttpStatusCode.NoContent,
             (await _http.PostAsJsonAsync("/api/v1/auth/aceptar-invitacion", new { token, nombre = "Super", contrasena = Clave }, Ct)).StatusCode);
@@ -163,8 +163,8 @@ public class MetadataTests : IClassFixture<MySqlFixture>, IAsyncDisposable
 
     private async Task InactivarAsync(Guid usuario)
     {
-        await using var cn = new MySqlConnection(_db.ConnectionString);
-        await cn.ExecuteAsync("UPDATE Usuario SET Estado = 'inactivo' WHERE Guid = @g", new { g = usuario.ToString() });
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
+        await cn.ExecuteAsync("UPDATE Usuario SET Estado = 'inactivo' WHERE Guid = @g::uuid", new { g = usuario.ToString() });
     }
 
     [Fact]
@@ -268,9 +268,9 @@ public class MetadataTests : IClassFixture<MySqlFixture>, IAsyncDisposable
         Assert.Equal(HttpStatusCode.NoContent, await MetadataAsync(admin, pag, etiquetas: ["  Backend  API ", "backend api", "   "]));
         Assert.Equal(HttpStatusCode.NoContent, await MetadataAsync(admin, pag2, etiquetas: ["BACKEND API"]));
         Assert.Equal(["backend api"], Textos((await DetalleAsync(admin, pag)).GetProperty("etiquetas")));
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         Assert.Equal(1, await cn.ExecuteScalarAsync<int>(
-            "SELECT COUNT(*) FROM Etiqueta e JOIN Pagina p ON p.ClienteId = e.ClienteId WHERE p.Guid = @g AND e.Nombre = 'backend api'", new { g = pag.ToString() }));
+            "SELECT COUNT(*) FROM Etiqueta e JOIN Pagina p ON p.ClienteId = e.ClienteId WHERE p.Guid = @g::uuid AND e.Nombre = 'backend api'", new { g = pag.ToString() }));
     }
 
     [Fact]

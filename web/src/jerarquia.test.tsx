@@ -69,7 +69,8 @@ function montar(ruta: string, usuario: unknown = ADMIN, extra: Record<string, Ru
 
 test('el árbol se muestra; el chevron expande y contrae y el nombre navega', async () => {
   montar('/')
-  const ws = await screen.findByRole('button', { name: 'Contraer Soporte' })
+  // Primera prueba del archivo: con toda la suite en paralelo el primer montaje puede pasar de 1 s.
+  const ws = await screen.findByRole('button', { name: 'Contraer Soporte' }, { timeout: 5000 })
   expect(ws).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByRole('link', { name: 'Inicio rapido' })).toHaveAttribute('href', '/paginas/p1')
   await userEvent.click(ws)

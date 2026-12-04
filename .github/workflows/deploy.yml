@@ -65,7 +65,7 @@ jobs:
         working-directory: web
         run: npm run build
 
-      # Las pruebas de integración levantan MySQL y Azurite con Testcontainers (Docker viene en ubuntu-latest).
+      # Las pruebas de integración levantan PostgreSQL y Azurite con Testcontainers (Docker viene en ubuntu-latest).
       - name: API - pruebas
         run: dotnet test ${{ env.PRUEBAS_PROYECTO }} -c Release
 

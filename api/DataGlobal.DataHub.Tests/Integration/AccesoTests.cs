@@ -6,18 +6,18 @@ using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
-public class AccesoTests : IClassFixture<MySqlFixture>, IAsyncDisposable
+public class AccesoTests : IClassFixture<BaseDatosFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public AccesoTests(MySqlFixture db)
+    public AccesoTests(BaseDatosFixture db)
     {
         _db = db;
         _factory = new ApiFactory(db.ConnectionString);
@@ -38,12 +38,12 @@ public class AccesoTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     private async Task<string> SembrarInvitadoAsync(string correo, int horas = 72)
     {
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();",
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;",
             new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL @horas HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + make_interval(hours => @horas))",
             new { id, hash = TokenUtil.Hash(token), horas });
         return token;
     }
@@ -63,8 +63,8 @@ public class AccesoTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     /// <summary>JWT firmado como el de la API, con exp y max relativos a ahora.</summary>
     private async Task<string> TokenAsync(string correo, TimeSpan exp, TimeSpan max)
     {
-        await using var cn = new MySqlConnection(_db.ConnectionString);
-        var guid = await cn.ExecuteScalarAsync<string>("SELECT CAST(Guid AS CHAR) FROM Usuario WHERE Correo = @correo", new { correo });
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
+        var guid = await cn.ExecuteScalarAsync<string>("SELECT Guid::text FROM Usuario WHERE Correo = @correo", new { correo });
         var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = "datahub-test",
@@ -161,7 +161,7 @@ public class AccesoTests : IClassFixture<MySqlFixture>, IAsyncDisposable
         var cookie = SetCookieSesion(await LoginAsync(correo, Clave));
         Assert.Equal(HttpStatusCode.OK, (await MeAsync(cookie)).StatusCode);
 
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         await cn.ExecuteAsync("UPDATE Usuario SET Estado = 'inactivo' WHERE Correo = @correo", new { correo });
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await MeAsync(cookie)).StatusCode);
@@ -205,9 +205,9 @@ public class AccesoTests : IClassFixture<MySqlFixture>, IAsyncDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(correo, otra)).StatusCode);
 
         var vencido = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) SELECT Id, 'reset', @hash, DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR) FROM Usuario WHERE Correo = @correo",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) SELECT Id, 'reset', @hash, utc_ahora() - interval '1 hour' FROM Usuario WHERE Correo = @correo",
             new { hash = TokenUtil.Hash(vencido), correo });
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/v1/auth/restablecer-contrasena", new { token = vencido, contrasena = otra }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(correo, otra)).StatusCode);

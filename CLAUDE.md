@@ -27,8 +27,8 @@ cualquier carpeta y aprueba el PR quien no lo escribió. `CLAUDE.md`, `.claude/`
 
 | Carpeta | Stack | IDE |
 |---|---|---|
-| `api/` | .NET 10 Web API, capas Api/Services/Repository/Common/Tests, Dapper + SP | Visual Studio 2026 |
-| `db/` | MySQL 8: `Tablas/`, `Procedimientos/`, `Migraciones/`, `Semillas/` | — |
+| `api/` | .NET 10 Web API, capas Api/Services/Repository/Common/Tests, Dapper + funciones | Visual Studio 2026 |
+| `db/` | PostgreSQL 15+: `Migraciones/`, `Semillas/` (lo de MySQL quedó en `db/mysql/`, solo referencia) | — |
 | `web/` | React, TypeScript, Vite, Tailwind, Tiptap | VS Code |
 
 ## Al iniciar cualquier tarea
@@ -73,17 +73,21 @@ cualquier carpeta y aprueba el PR quien no lo escribió. `CLAUDE.md`, `.claude/`
 
 ## Base de datos
 
-El usuario revisa y ejecuta todo el SQL. Ningún agente ejecuta SQL contra MySQL; las pruebas
-de integración con Testcontainers (MySQL en Docker) sí están permitidas.
+El usuario revisa y ejecuta todo el SQL de bases compartidas o de producción. Las pruebas de
+integración (PostgreSQL temporal: Testcontainers o `DATAHUB_PRUEBAS_PG`) sí están permitidas.
 - Cada cambio va en `db/Migraciones/AAAA-MM-DD_<descripcion>.sql` con un bloque `-- REVERSIÓN`;
   si varios del mismo día dependen del orden: `AAAA-MM-DD_NN_<descripcion>.sql`.
 - `db/Tablas/` y `db/Procedimientos/` (estado vigente) se actualizan solo cuando el usuario
   confirma que ejecutó la migración.
 - Tablas y columnas en español, PascalCase singular (`Cliente`, `ClienteId`,
   `FechaCreacion`); `Id` interno, `Guid` público. Ver PRD §6.
-- Collation `utf8mb4_0900_ai_ci`. Todo parámetro de texto de un SP declara
-  `CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`. SP re-ejecutables (`DROP PROCEDURE IF EXISTS`).
-- **Nombres de SP:** `<prefijo>_<verbo><Calificador>`, verbos `insertar`, `editar`, `consultar`,
+- Texto que se compara sin mayúsculas ni tildes (Nombre, Slug, Correo, Titulo) usa `COLLATE ci_ai`
+  (ICU no determinista; no admite `LIKE`: usar `left()`, `=` o `f_sin_tildes()`). Fechas UTC con
+  `utc_ahora()`. Nombres sin comillas (PostgreSQL los pasa a minúsculas).
+- Lógica en **funciones** de PostgreSQL (`CREATE OR REPLACE FUNCTION`), llamadas como
+  `SELECT * FROM fn(p_A => @p_A)`; varios resultados = `SETOF refcursor`. Errores de negocio
+  con `RAISE ... USING ERRCODE = '45000'`.
+- **Nombres de función:** `<prefijo>_<verbo><Calificador>`, verbos `insertar`, `editar`, `consultar`,
   `eliminar` (`usu_consultarPorCorreo`, `cli_editar`). Prefijos: `usu` Usuario, `uto`
   UsuarioToken, `cli` Cliente, `wks` Workspace, `wkm` WorkspaceMiembro, `esp` Espacio, `col`
   Coleccion, `pag` Pagina, `pco` PaginaContenido, `eti` Etiqueta, `pet` PaginaEtiqueta, `adj`

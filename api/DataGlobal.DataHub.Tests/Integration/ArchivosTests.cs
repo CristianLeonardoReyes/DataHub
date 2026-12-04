@@ -9,21 +9,21 @@ using Dapper;
 using DataGlobal.DataHub.Services.Almacen;
 using Microsoft.Extensions.DependencyInjection;
 using DataGlobal.DataHub.Services.Seguridad;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
 /// <summary>Módulo 7: archivos de páginas en Blob privado (RF-ARC-01..06).</summary>
-public class ArchivosTests : IClassFixture<MySqlFixture>, IClassFixture<AzuriteFixture>, IAsyncDisposable
+public class ArchivosTests : IClassFixture<BaseDatosFixture>, IClassFixture<AzuriteFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
     private const int MaxMb = 1;
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly AzuriteFixture _azurite;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public ArchivosTests(MySqlFixture db, AzuriteFixture azurite)
+    public ArchivosTests(BaseDatosFixture db, AzuriteFixture azurite)
     {
         _db = db;
         _azurite = azurite;
@@ -78,11 +78,11 @@ public class ArchivosTests : IClassFixture<MySqlFixture>, IClassFixture<AzuriteF
     {
         var correo = Correo();
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
             new { id, hash = TokenUtil.Hash(token) });
         Assert.Equal(HttpStatusCode.NoContent,
             (await _http.PostAsJsonAsync("/api/v1/auth/aceptar-invitacion", new { token, nombre = "Super", contrasena = Clave }, Ct)).StatusCode);
@@ -261,8 +261,8 @@ public class ArchivosTests : IClassFixture<MySqlFixture>, IClassFixture<AzuriteF
 
     private async Task<string> RutaBlobAsync(Guid adj)
     {
-        await using var cn = new MySqlConnection(_db.ConnectionString);
-        return await cn.ExecuteScalarAsync<string>("SELECT RutaBlob FROM Adjunto WHERE Guid = @g", new { g = adj.ToString() }) ?? "";
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
+        return await cn.ExecuteScalarAsync<string>("SELECT RutaBlob FROM Adjunto WHERE Guid = @g::uuid", new { g = adj.ToString() }) ?? "";
     }
 
     [Fact]

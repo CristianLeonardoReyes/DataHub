@@ -7,12 +7,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
 using Microsoft.Extensions.Logging;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
 /// <summary>RNF-05: los logs de producción no llevan tokens, contraseñas ni búsquedas; los errores traen traceId.</summary>
-public class LogsTests(MySqlFixture db) : IClassFixture<MySqlFixture>
+public class LogsTests(BaseDatosFixture db) : IClassFixture<BaseDatosFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -81,12 +81,12 @@ public class LogsTests(MySqlFixture db) : IClassFixture<MySqlFixture>
         using var _f = factory; using var _h = http;
         var admin = $"{Guid.NewGuid():N}@test.co";
         var token = TokenUtil.Generar();
-        await using (var cn = new MySqlConnection(db.ConnectionString))
+        await using (var cn = new NpgsqlConnection(db.ConnectionString))
         {
             var id = await cn.ExecuteScalarAsync<long>(
-                "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@admin, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { admin });
+                "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@admin, 'Pendiente', 'super_admin') RETURNING Id;", new { admin });
             await cn.ExecuteAsync(
-                "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+                "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
                 new { id, hash = TokenUtil.Hash(token) });
         }
         await http.PostAsJsonAsync("/api/v1/auth/aceptar-invitacion", new { token, nombre = "Root", contrasena = "ClaveSegura@123" }, Ct);

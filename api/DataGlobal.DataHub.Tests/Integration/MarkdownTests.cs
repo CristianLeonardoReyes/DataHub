@@ -4,19 +4,19 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
 /// <summary>Módulo 9: exportación de páginas a Markdown (RF-MD-01..03).</summary>
-public class MarkdownTests : IClassFixture<MySqlFixture>, IAsyncDisposable
+public class MarkdownTests : IClassFixture<BaseDatosFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public MarkdownTests(MySqlFixture db)
+    public MarkdownTests(BaseDatosFixture db)
     {
         _db = db;
         _factory = new ApiFactory(db.ConnectionString);
@@ -70,11 +70,11 @@ public class MarkdownTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     {
         var correo = Correo();
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
             new { id, hash = TokenUtil.Hash(token) });
         Assert.Equal(HttpStatusCode.NoContent,
             (await _http.PostAsJsonAsync("/api/v1/auth/aceptar-invitacion", new { token, nombre = "Super", contrasena = Clave }, Ct)).StatusCode);
@@ -148,8 +148,8 @@ public class MarkdownTests : IClassFixture<MySqlFixture>, IAsyncDisposable
         var pag = await PaginaAsync(admin, col, "Arquitectura \"API\"");
         var (resp, _) = await UsuarioAsync(admin, "colaborador");
         string correo;
-        await using (var cn = new MySqlConnection(_db.ConnectionString))
-            correo = await cn.ExecuteScalarAsync<string>("SELECT Correo FROM Usuario WHERE Guid = @g", new { g = resp.ToString() }) ?? "";
+        await using (var cn = new NpgsqlConnection(_db.ConnectionString))
+            correo = await cn.ExecuteScalarAsync<string>("SELECT Correo FROM Usuario WHERE Guid = @g::uuid", new { g = resp.ToString() }) ?? "";
         Assert.Equal(HttpStatusCode.NoContent, await CodigoAsync(HttpMethod.Put, $"/api/v1/paginas/{pag}/metadata", admin,
             new { estado = "aprobado", tipoDocumento = "arquitectura", responsableGuid = resp, fechaRevision = "2026-12-01", etiquetas = new[] { "zeta", "api" } }));
         await GuardarAsync(admin, pag, Doc);

@@ -7,19 +7,19 @@ using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
 /// <summary>Módulo 3c: el Super admin opera dentro de un cliente (RF-CLI-03) y aislamiento entre clientes (PRD 9.1).</summary>
-public class ClienteOperandoTests : IClassFixture<MySqlFixture>, IAsyncDisposable
+public class ClienteOperandoTests : IClassFixture<BaseDatosFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public ClienteOperandoTests(MySqlFixture db)
+    public ClienteOperandoTests(BaseDatosFixture db)
     {
         _db = db;
         _factory = new ApiFactory(db.ConnectionString);
@@ -74,11 +74,11 @@ public class ClienteOperandoTests : IClassFixture<MySqlFixture>, IAsyncDisposabl
     {
         var correo = Correo();
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
             new { id, hash = TokenUtil.Hash(token) });
         var r = await _http.PostAsJsonAsync("/api/v1/auth/aceptar-invitacion", new { token, nombre = "Super", contrasena = Clave }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);

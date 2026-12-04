@@ -4,19 +4,19 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
 /// <summary>Módulo 4: workspaces, miembros, espacios, colecciones y páginas (RF-JER-01..06).</summary>
-public class JerarquiaTests : IClassFixture<MySqlFixture>, IAsyncDisposable
+public class JerarquiaTests : IClassFixture<BaseDatosFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public JerarquiaTests(MySqlFixture db)
+    public JerarquiaTests(BaseDatosFixture db)
     {
         _db = db;
         _factory = new ApiFactory(db.ConnectionString);
@@ -70,11 +70,11 @@ public class JerarquiaTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     {
         var correo = Correo();
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
             new { id, hash = TokenUtil.Hash(token) });
         Assert.Equal(HttpStatusCode.NoContent,
             (await _http.PostAsJsonAsync("/api/v1/auth/aceptar-invitacion", new { token, nombre = "Super", contrasena = Clave }, Ct)).StatusCode);
@@ -384,9 +384,9 @@ public class JerarquiaTests : IClassFixture<MySqlFixture>, IAsyncDisposable
 
     private async Task<int> MembresiasAsync(Guid usuario)
     {
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         return await cn.ExecuteScalarAsync<int>(
-            "SELECT COUNT(*) FROM WorkspaceMiembro m JOIN Usuario u ON u.Id = m.UsuarioId WHERE u.Guid = @usuario", new { usuario });
+            "SELECT COUNT(*) FROM WorkspaceMiembro m JOIN Usuario u ON u.Id = m.UsuarioId WHERE u.Guid = @usuario::uuid", new { usuario });
     }
 
     [Fact]
@@ -475,9 +475,9 @@ public class JerarquiaTests : IClassFixture<MySqlFixture>, IAsyncDisposable
 
     private async Task<string> TextoPlanoAsync(Guid pag)
     {
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         return await cn.ExecuteScalarAsync<string>(
-            "SELECT c.TextoPlano FROM PaginaContenido c JOIN Pagina p ON p.Id = c.PaginaId WHERE p.Guid = @pag", new { pag }) ?? "";
+            "SELECT c.TextoPlano FROM PaginaContenido c JOIN Pagina p ON p.Id = c.PaginaId WHERE p.Guid = @pag::uuid", new { pag }) ?? "";
     }
 
     [Fact]
@@ -607,16 +607,16 @@ public class JerarquiaTests : IClassFixture<MySqlFixture>, IAsyncDisposable
         async Task Verificar(string tabla, Func<int, Task<Guid>> alta, string filtro, object p)
         {
             var guids = await Task.WhenAll(Enumerable.Range(0, n).Select(alta));
-            await using var cn = new MySqlConnection(_db.ConnectionString);
+            await using var cn = new NpgsqlConnection(_db.ConnectionString);
             var pos = (await cn.QueryAsync<int>($"SELECT Posicion FROM {tabla} WHERE {filtro} AND FechaEliminacion IS NULL ORDER BY Posicion", p)).ToList();
             Assert.Equal(Enumerable.Range(0, pos.Count), pos);
             Assert.True(pos.Count >= n);
             Assert.Equal(guids.Length, guids.Distinct().Count());
         }
 
-        await Verificar("Coleccion", i => ColeccionAsync(admin, esp, "C" + i), "EspacioId = (SELECT Id FROM Espacio WHERE Guid = @g)", new { g = esp });
-        await Verificar("Pagina", i => PaginaAsync(admin, col, "P" + i), "ColeccionId = (SELECT Id FROM Coleccion WHERE Guid = @g) AND PaginaPadreId IS NULL", new { g = col });
-        await Verificar("Espacio", i => EspacioAsync(admin, ws0, "E" + i), "WorkspaceId = (SELECT Id FROM Workspace WHERE Guid = @g)", new { g = ws0 });
-        await Verificar("Workspace", i => WorkspaceAsync(admin, "W" + i), "ClienteId = (SELECT ClienteId FROM Workspace WHERE Guid = @g)", new { g = ws0 });
+        await Verificar("Coleccion", i => ColeccionAsync(admin, esp, "C" + i), "EspacioId = (SELECT Id FROM Espacio WHERE Guid = @g::uuid)", new { g = esp });
+        await Verificar("Pagina", i => PaginaAsync(admin, col, "P" + i), "ColeccionId = (SELECT Id FROM Coleccion WHERE Guid = @g::uuid) AND PaginaPadreId IS NULL", new { g = col });
+        await Verificar("Espacio", i => EspacioAsync(admin, ws0, "E" + i), "WorkspaceId = (SELECT Id FROM Workspace WHERE Guid = @g::uuid)", new { g = ws0 });
+        await Verificar("Workspace", i => WorkspaceAsync(admin, "W" + i), "ClienteId = (SELECT ClienteId FROM Workspace WHERE Guid = @g::uuid)", new { g = ws0 });
     }
 }

@@ -212,7 +212,7 @@ app.Use((ctx, next) =>
 
 if (!app.Environment.IsDevelopment()) app.UseHsts();
 
-// Las excepciones que traduce SolicitudInvalidaHandler (4xx de negocio, 1062) no se registran: el mensaje de MySQL puede llevar el correo.
+// Las excepciones que traduce SolicitudInvalidaHandler (4xx de negocio, 23505) no se registran: el detalle de PostgreSQL puede llevar el correo.
 // Los 500 reales siguen registrándose.
 app.UseExceptionHandler(new ExceptionHandlerOptions
 {

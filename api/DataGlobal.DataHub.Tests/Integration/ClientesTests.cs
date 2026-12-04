@@ -4,18 +4,18 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
-public class ClientesTests : IClassFixture<MySqlFixture>, IAsyncDisposable
+public class ClientesTests : IClassFixture<BaseDatosFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public ClientesTests(MySqlFixture db)
+    public ClientesTests(BaseDatosFixture db)
     {
         _db = db;
         _factory = new ApiFactory(db.ConnectionString);
@@ -52,11 +52,11 @@ public class ClientesTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     {
         var correo = Correo();
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
             new { id, hash = TokenUtil.Hash(token) });
         var r = await _http.PostAsJsonAsync("/api/v1/auth/aceptar-invitacion", new { token, nombre = "Root", contrasena = Clave }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
@@ -94,7 +94,7 @@ public class ClientesTests : IClassFixture<MySqlFixture>, IAsyncDisposable
         var sa = await SuperAdminCookieAsync();
         var (guid, correo, token) = await CrearClienteAsync(sa);
 
-        await using (var cn = new MySqlConnection(_db.ConnectionString))
+        await using (var cn = new NpgsqlConnection(_db.ConnectionString))
         {
             var fila = await cn.QuerySingleAsync<(string Perfil, string Estado, string Nombre)>(
                 "SELECT Perfil, Estado, Nombre FROM Usuario WHERE Correo = @correo", new { correo });
