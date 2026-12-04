@@ -127,7 +127,7 @@ export function PaginaVista() {
               }} />
           </div>
         )}
-        <PanelDetalles key={pagina.guid} pagina={pagina} editable={puede('metadataEditar')}
+        <PanelDetalles key={`d${pagina.guid}`} pagina={pagina} editable={puede('metadataEditar')}
           onGuardado={async () => { await recargarArbol() }} />
         <EditorContenido key={guid} guid={guid} editable={puede('paginasEditar')} alSubirImagen={() => setRecargaArchivos((n) => n + 1)} />
         <Archivos key={`a${guid}`} guid={guid} editable={puede('paginasEditar')} recarga={recargaArchivos} />

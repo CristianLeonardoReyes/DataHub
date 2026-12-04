@@ -41,7 +41,7 @@ indique el brief. No cambias de rama ni haces commit.
   él, igual que `FechaEliminacion IS NULL` cuando aplique.
 - **Esquema:** tablas y columnas en español, PascalCase singular (`Usuario.ClienteId`).
   `Id` BIGINT solo interno; los DTOs exponen `Guid` (`System.Guid`). Escribe los nombres
-  siempre con el mismo uso de mayúsculas (MySQL en Linux distingue mayúsculas en tablas).
+  siempre con el mismo uso de mayúsculas (en PostgreSQL los nombres sin comillas pasan a minúsculas: nunca se citan).
 - Toda operación protegida pasa por `Can(usuario, acción, recurso)` en el servicio.
   Recurso ajeno o fuera de alcance → `404`.
 - `PasswordHasher`; tokens como hash SHA-256; logs sin contraseñas, tokens ni contenido.

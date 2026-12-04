@@ -5,17 +5,21 @@ tocó. La historia la guarda git._
 ## Común
 
 - **Hecho en `develop`:** pasos 1–10 del PRD §11 (MVP), PR #19. Criterios §9 con prueba de integración.
-- **En curso:** `Vista-y-edición-de-workspaces,-espacios-y-colecciones` (mejora de UX tras QA) — lista
-  para commit/PR (2026-11-19). api 244/244, web 91/91. Despliegue (PRD §7.6) tras probar todo en local.
+- **En curso:** `feature/postgresql` (2026-12-04): MySQL → PostgreSQL en Supabase, aprobado. PR a `develop`.
+  api 239/259 local (los 20 restantes necesitan Docker/Azurite), web 93/93, build OK, QA manual OK.
 - **Reglas 3a:** sin permiso → 403; recurso ajeno → 404; la web oculta según `permisos`.
 - **Local:** README "Guía de arranque". API perfil `http` en `:5080`; Vite `:5173` con proxy.
-  `dotnet test` requiere Docker; si la API bloquea `bin/`, usar `-p:OutDir=…/Tests/bin/alt/`.
+  `dotnet test`: Docker o `DATAHUB_PRUEBAS_PG` (ver README); si la API bloquea `bin/`, usar `-p:OutDir=…`.
 
 ## Backend (api/ + db/)
 
-- **BD del servidor** (MySQL 8.0.36, base `DataHub`): 13 migraciones aplicadas (hasta 2026-11-19_03) y semilla
-  `dev_datos_prueba.sql`. `developer1` tiene privilegios globales: limitar a `DataHub.*`.
-- 5 capas; solo SP (`<prefijo>_<verbo><Calificador>`, collation 0900); ProblemDetails; `/health`.
+- **PostgreSQL local** (15.4, base `datahub`, usuario `datahub_dev`, clave en `pgpass.conf`): aplicadas
+  `2026-12-04_01_postgresql_tablas`, `_02_postgresql_funciones`, `_03_supabase_seguridad` + `dev_datos_prueba.sql`.
+  **Supabase:** el compañero crea el proyecto y ejecuta las 3 migraciones en el SQL Editor; luego
+  `ConnectionStrings:DataHub` (Session pooler, `SSL Mode=Require`) en local y Azure. Sin verificar aún.
+  `db/mysql/` guarda lo de MySQL (referencia). Falta regenerar `db/Tablas` y `db/Procedimientos` en PG.
+- 5 capas; solo funciones PG (`<prefijo>_<verbo><Calificador>`, `ci_ai`, `SETOF refcursor` para varios
+  resultados); ProblemDetails (23505 → 409, 45000 → 503); `/health`.
 - **Acceso:** JWT en cookie `datahub_sesion`, sesión deslizante 60 min / 8 h (recordarme 7 días),
   bloqueo 5/15 min, contraseña fuerte, correo `Archivo`/`Ses`. Permisos: `MatrizPermisos` + `Can`.
 - **Jerarquía:** alcance en los SP (`p_ClienteId`/`p_UsuarioId`/`p_VeTodo`; fuera → 404); borrado lógico
@@ -24,13 +28,13 @@ tocó. La historia la guarda git._
   (≤2 MB, links http/https/mailto, imagen solo `attachmentId`) y extrae `TextoPlano`.
 - **Metadata:** `PUT /paginas/{guid}/metadata` reemplaza estado, tipo, responsable, fecha y etiquetas;
   pasar A aprobado sin `PaginasAprobar` → 403 (estado leído con `FOR UPDATE`). Etiquetas normalizadas,
-  únicas por cliente (`_ai_ci`: "café" = "cafe"); `/etiquetas?q=` por prefijo; `/responsables`.
+  únicas por cliente (`ci_ai`: "café" = "cafe"); `/etiquetas?q=` por prefijo; `/responsables`.
 - **Archivos:** `IAlmacenArchivos` (Azure Blob, contenedor privado creado al primer uso). Ruta
   `{clienteGuid}/{workspaceGuid}/{paginaGuid}/{adjuntoGuid}`; SAS de lectura 10 min (SVG y no
   previsualizables como attachment); `LimiteSubida` corta en `Archivos:TamanoMaximoMb`+1 MB; rate
   limit "subida" 30/min; borrado lógico (el blob se conserva). Pruebas con Azurite 3.37.0.
-- **Búsqueda:** `GET /buscar` → `pag_consultarBusqueda` (FULLTEXT BOOLEAN MODE, filtro de permisos en
-  el SP, título x2). `ConsultaBusqueda.Preparar`: solo letras/dígitos, sin stopwords de InnoDB, ≤8
+- **Búsqueda:** `GET /buscar` → `pag_consultarBusqueda` (GIN `to_tsvector('simple')` sin tildes, prefijo
+  `:*`, filtro de permisos en la función, título x2). `ConsultaBusqueda.Preparar`: solo letras/dígitos, sin stopwords de InnoDB, ≤8
   términos `+t*`, mínimo 2 letras. Rate limit "busqueda" 60/min; páginas 1..500.
 - **Markdown:** `GET /paginas/{guid}/markdown` → `MarkdownTiptap` determinístico (GFM, `<!-- -->` entre
   listas seguidas, imagen `attachment:{guid}`, links http/https/mailto) + Front Matter RF-MD-03 con
@@ -104,4 +108,5 @@ tocó. La historia la guarda git._
 - `SesEmailSettings:Aws_access_key` / `Aws_secret_key` (user-secrets de la Api; en Azure `SesEmailSettings__…`).
 - `ConnectionStrings:AzureBlobStorage` (cuenta propia de DataHub, por crear; Azure `ConnectionStrings__AzureBlobStorage`).
   Contenedor `adjuntos-dev` en local y `adjuntos` en producción; Azurite solo en las pruebas.
-- Ya existentes: `ConnectionStrings:DataHub`, `Jwt:Clave`.
+- Ya existentes: `ConnectionStrings:DataHub` (**cambia de valor**: ahora formato Npgsql
+  `Host=…;Port=5432;Database=datahub;Username=…;Password=…`), `Jwt:Clave`.

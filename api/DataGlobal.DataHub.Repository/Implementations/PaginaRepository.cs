@@ -36,7 +36,7 @@ public class PaginaRepository(DapperContext context) : BaseRepository(context), 
         await ExecuteScalarAsync<int>(SpNombres.PaginaEditarMetadata,
             new { p_ClienteId = a.ClienteId, p_UsuarioId = a.UsuarioId, p_VeTodo = a.VeTodo, p_Guid = guid, p_Estado = estado,
                   p_TipoDocumento = tipoDocumento, p_ResponsableGuid = responsableGuid,
-                  p_FechaRevision = fechaRevision?.ToDateTime(TimeOnly.MinValue), p_Etiquetas = etiquetasJson, p_PuedeAprobar = puedeAprobar });
+                  p_FechaRevision = fechaRevision, p_Etiquetas = etiquetasJson, p_PuedeAprobar = puedeAprobar });
 
     public Task<IReadOnlyList<string>> ConsultarEtiquetasAsync(Alcance a, string texto) =>
         QueryListAsync<string>(SpNombres.EtiquetaConsultar, new { p_ClienteId = a.ClienteId, p_Texto = texto });

@@ -3,18 +3,18 @@ using System.Net.Http.Json;
 using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
 using Microsoft.AspNetCore.Hosting;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
 /// <summary>RNF-04 en Production: sin OpenAPI, con HSTS y cookie de sesión HttpOnly + Secure + SameSite=Strict.</summary>
-public class SeguridadProduccionTests(MySqlFixture db) : IClassFixture<MySqlFixture>
+public class SeguridadProduccionTests(BaseDatosFixture db) : IClassFixture<BaseDatosFixture>
 {
     private const string Clave = "ClaveSegura@123";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // HSTS ignora localhost por defecto: el host de prueba debe ser otro.
-    private static HttpClient Crear(MySqlFixture db, ApiFactory factory) =>
+    private static HttpClient Crear(BaseDatosFixture db, ApiFactory factory) =>
         factory.WithWebHostBuilder(b => b.UseEnvironment("Production"))
             .CreateClient(new() { BaseAddress = new Uri("https://datahub.test"), HandleCookies = false });
 
@@ -36,12 +36,12 @@ public class SeguridadProduccionTests(MySqlFixture db) : IClassFixture<MySqlFixt
         using var http = Crear(db, factory);
         var correo = $"{Guid.NewGuid():N}@test.co";
         var token = TokenUtil.Generar();
-        await using (var cn = new MySqlConnection(db.ConnectionString))
+        await using (var cn = new NpgsqlConnection(db.ConnectionString))
         {
             var id = await cn.ExecuteScalarAsync<long>(
-                "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+                "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
             await cn.ExecuteAsync(
-                "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+                "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
                 new { id, hash = TokenUtil.Hash(token) });
         }
         Assert.Equal(HttpStatusCode.NoContent,

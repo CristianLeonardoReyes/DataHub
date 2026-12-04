@@ -151,7 +151,7 @@ IA de cualquier tipo, tickets, gestión de tareas, notificaciones, chat, reaccio
 ### 4.7. Archivos (módulo 7)
 
 - **RF-ARC-01.** Subir archivos a una página. La subida pasa por la API, que valida permisos y tamaño máximo (configurable).
-- **RF-ARC-02.** Los binarios van a un contenedor **privado** de Azure Blob en la ruta `{organizationId}/{workspaceId}/{pageId}/{attachmentId}`. MySQL solo guarda la metadata.
+- **RF-ARC-02.** Los binarios van a un contenedor **privado** de Azure Blob en la ruta `{organizationId}/{workspaceId}/{pageId}/{attachmentId}`. PostgreSQL solo guarda la metadata.
 - **RF-ARC-03.** Para ver o descargar, la API valida el permiso y entrega una URL SAS de solo lectura con expiración de 10 minutos.
 - **RF-ARC-04.** Previsualización dentro de la app:
   - imágenes PNG, JPG, JPEG, WEBP y GIF;
@@ -164,7 +164,7 @@ IA de cualquier tipo, tickets, gestión de tareas, notificaciones, chat, reaccio
 
 ### 4.8. Búsqueda (módulo 8)
 
-- **RF-BUS-01.** Búsqueda por título y contenido con índice FULLTEXT de MySQL sobre `Pagina.Titulo` y `PaginaContenido.TextoPlano`.
+- **RF-BUS-01.** Búsqueda por título y contenido con índices GIN de texto completo de PostgreSQL (`to_tsvector('simple')`, sin tildes) sobre `Pagina.Titulo` y `PaginaContenido.TextoPlano`.
 - **RF-BUS-02.** El filtro de permisos va **dentro de la consulta**: cliente, workspaces del usuario y exclusión de lo eliminado. Un resultado restringido nunca sale de la base de datos.
 - **RF-BUS-03.** Cada resultado muestra título, ruta, fragmento y fecha de actualización. Se pagina de 20 en 20.
 
@@ -196,15 +196,15 @@ updated_at: 2026-10-06T15:30:00Z
 - **RN-01.** Todo dato funcional pertenece a un cliente (`ClienteId`), salvo el usuario Super admin.
 - **RN-02.** El `ClienteId` sale **siempre del JWT** (claim `clienteId`), nunca del body ni de la URL.
   - Única excepción: el Super admin indica el cliente sobre el que opera, y la API solo lo acepta si el perfil es Super admin.
-- **RN-03.** Cada procedimiento almacenado de datos de un cliente recibe `p_ClienteId` y filtra por él.
-- **RN-04.** Tiptap JSON en MySQL es la fuente de verdad. Markdown es solo una representación.
-- **RN-05.** Los binarios viven en Azure Blob. MySQL guarda metadata y referencias.
+- **RN-03.** Cada función de datos de un cliente recibe `p_ClienteId` y filtra por él.
+- **RN-04.** Tiptap JSON en PostgreSQL es la fuente de verdad. Markdown es solo una representación.
+- **RN-05.** Los binarios viven en Azure Blob. PostgreSQL guarda metadata y referencias.
 - **RN-06.** Las contraseñas se guardan con hash (`PasswordHasher` de ASP.NET Core). Nunca se cifran de forma reversible ni se registran en logs.
 - **RN-07.** Los tokens de invitación y recuperación se guardan como hash SHA-256, son de un solo uso y expiran.
 
 ---
 
-## 6. Modelo de datos (MySQL 8.0.16+)
+## 6. Modelo de datos (PostgreSQL 15+)
 
 | Tabla | Campos principales |
 |---|---|
@@ -240,8 +240,8 @@ updated_at: 2026-10-06T15:30:00Z
 |---|---|
 | Frontend | React, TypeScript, Vite, Tailwind CSS y Tiptap |
 | Backend | .NET 10 Web API (C#) |
-| Acceso a datos | Dapper con procedimientos almacenados, sobre MySQL |
-| Base de datos | MySQL 8 |
+| Acceso a datos | Dapper (Npgsql) con funciones de PostgreSQL |
+| Base de datos | PostgreSQL 15+ |
 | Archivos | Azure Blob Storage (contenedor privado y SAS) |
 | Correo | AWS SES v2 y MimeKit |
 | Autenticación | JWT propio, `PasswordHasher` de ASP.NET Core y tokens en `UsuarioToken` |
@@ -263,11 +263,11 @@ datahub/
 │   ├── DataGlobal.DataHub.sln
 │   ├── DataGlobal.DataHub.Api/          # controladores, auth, middleware
 │   ├── DataGlobal.DataHub.Services/     # reglas de negocio y permisos
-│   ├── DataGlobal.DataHub.Repository/   # BaseRepository + Dapper + SP
+│   ├── DataGlobal.DataHub.Repository/   # BaseRepository + Dapper + funciones
 │   ├── DataGlobal.DataHub.Common/       # DTOs, enums, matriz de permisos
 │   └── DataGlobal.DataHub.Tests/        # xUnit v3: unitarias + integración
 ├── db/
-│   ├── Tablas/  Procedimientos/        # SQL vigente
+│   ├── Semillas/                     # super admin y datos de prueba
 │   └── Migraciones/AAAA-MM-DD_<desc>.sql  # con bloque -- REVERSIÓN
 └── web/                      # se abre con VS Code
 ```
@@ -303,7 +303,7 @@ Las pruebas viven en el proyecto `DataGlobal.DataHub.Tests` (xUnit v3) y se ejec
   - la expiración y el uso único de los tokens.
 
   Las dependencias se simulan con fakes escritos a mano o con NSubstitute.
-- **Integración.** `WebApplicationFactory` levanta la API en memoria y Testcontainers crea un MySQL temporal en Docker al que se le aplican los scripts de `db/`. Verifican los criterios de la sección 9 (aislamiento entre clientes, alcance por workspace, usuario desactivado y concurrencia).
+- **Integración.** `WebApplicationFactory` levanta la API en memoria y Testcontainers crea un PostgreSQL temporal en Docker al que se le aplican los scripts de `db/`. Verifican los criterios de la sección 9 (aislamiento entre clientes, alcance por workspace, usuario desactivado y concurrencia).
 - **Cuándo empiezan.** Las unitarias desde la primera tarea; las de integración desde el módulo 3.
 - Una tarea no se cierra con pruebas en rojo.
 
@@ -331,7 +331,7 @@ Front y API se publican en **un único Azure App Service**. La API de .NET sirve
   3. `dotnet test`. Si falla, no se publica.
   4. `dotnet publish -c Release`.
   5. Publicar en la Web App con `azure/webapps-deploy`.
-- **Antes de cada publicación**, el responsable ejecuta en MySQL los scripts nuevos de `db/Migraciones/`.
+- **Antes de cada publicación**, el responsable ejecuta en PostgreSQL los scripts nuevos de `db/Migraciones/`.
 - **Configuración.** Las cadenas de conexión, Blob, SES y la clave JWT van en las App Settings de Azure, nunca en el repositorio. El pipeline usa un publish profile o una identidad federada, guardados como secretos de GitHub.
 - **Verificación.** Después de publicar, `GET /health` debe responder OK.
 - Crear la Web App, configurarla y ejecutar el pipeline lo hace manualmente el responsable del proyecto. Este apartado documenta el proceso.
@@ -407,19 +407,20 @@ Una tarea se cierra (funciona, tiene prueba y está registrada en STATUS) antes 
 | .NET 10 en lugar de Node.js | Estándar de la empresa y mantenimiento por el equipo. |
 | JWT propio y `PasswordHasher` en lugar de Better Auth | Better Auth es solo para Node. Se sigue el patrón de la empresa. |
 | Dapper y procedimientos almacenados | Patrón de la empresa. El SQL lo ejecuta el responsable. |
+| PostgreSQL reemplaza a MySQL, alojado en Supabase (Npgsql 11, Testcontainers.PostgreSql). Supabase se usa solo como base: su API REST queda cerrada (RLS sin políticas, sin permisos para `anon`/`authenticated`); la única entrada es la API .NET. Los SP pasan a funciones con los mismos nombres, parámetros y códigos; collation ICU `ci_ai` equivale a `utf8mb4_0900_ai_ci` | Aprobado por el responsable (2026-12-04). Lo de MySQL queda en `db/mysql/` como referencia. |
 | Alta solo por invitación; sin dominios permitidos | Más simple y controlado. Nadie entra sin ser dado de alta. |
 | 4 perfiles fijos; alcance por workspace | Cubre el MVP sin la complejidad de herencia con excepciones. |
 | Etiquetas libres normalizadas con sugerencias | Rápido de usar, sin pantalla de catálogo. |
 | AWS SES para correo y Azure Blob para archivos | Infraestructura existente de la empresa. |
 | Instrucciones en `CLAUDE.md` y `docs/STATUS.md`, sin wiki | Menor consumo de tokens. Agentes generados con `/agent-setup`. |
-| xUnit v3, Testcontainers (MySQL en Docker) y NSubstitute para pruebas del backend | Estándar en .NET. El aislamiento entre clientes vive en los SP y se prueba contra MySQL real. |
+| xUnit v3, Testcontainers (PostgreSQL en Docker) y NSubstitute para pruebas del backend | Estándar en .NET. El aislamiento entre clientes vive en las funciones y se prueba contra PostgreSQL real. |
 | Repositorio único en GitHub (`api/`, `web/`, `db/`) con `CODEOWNERS` y `main` protegida | Dos personas (backend+BD y frontend) con revisión cruzada por PR; contratos en un solo PR y un solo `CLAUDE.md` y `STATUS.md`. |
 | OpenAPI nativo de .NET y `openapi-typescript` | Contrato verificable entre las dos personas. |
 | Una sola Web App de Azure; la API sirve el SPA | Mismo dominio: sin CORS, cookie segura, un solo recurso. |
 | JWT en cookie `HttpOnly` + `Secure` + `SameSite=Strict` | No queda expuesto a XSS. Es posible porque front y API comparten dominio. |
 | Todo correo usa la plantilla única de `PlantillasCorreo` (logo inline, colores de DESIGN.md, pie DataHub · DataGlobal) | Identidad consistente. Decidido por el responsable (2026-11-11). |
 | Sesión deslizante: vence tras 60 min de inactividad, máximo 8 h desde el login; "Recordarme" la extiende a 7 días (cookie persistente). Reemplaza la sesión fija de 1 h (2026-10-08) | Comodidad sin perder seguridad; el máximo va firmado en el token. Decidido por el responsable (2026-11-11). |
-| Cada tabla con `Id` BIGINT (PK y FKs, interno) y `Guid` CHAR(36) único (lo único que expone la API) | Joins compactos y URLs no adivinables. Decidido por el responsable (2026-10-08). |
+| Cada tabla con `Id` BIGINT (PK y FKs, interno) y `Guid` UUID único (lo único que expone la API) | Joins compactos y URLs no adivinables. Decidido por el responsable (2026-10-08). |
 | Esquema de BD en español, PascalCase singular (`Cliente`, `Usuario`, `ClienteId`, `FechaCreacion`) | Estándar de la empresa. Decidido por el responsable (2026-10-13). |
 | Rutas, DTOs, claims y procedimientos en español (`/auth/aceptar-invitacion`, `{ correo, contrasena }`, `usu_consultarPorCorreo`) | Coherencia con el esquema. Decidido por el responsable (2026-10-14). |
 | SP con nombre `<prefijo de tabla>_<verbo><Calificador>` (verbos insertar, editar, consultar, eliminar; prefijos en `CLAUDE.md`) | Estándar de la empresa. Decidido por el responsable (2026-10-15). |

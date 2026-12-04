@@ -52,11 +52,11 @@ clientes se aplican siempre en el backend.
 |---|---|
 | Frontend | React, TypeScript, Vite, Tailwind CSS, Tiptap |
 | Backend | .NET 10 Web API (C#), en capas Api / Services / Repository / Common |
-| Datos | MySQL 8 con Dapper y procedimientos almacenados |
+| Datos | PostgreSQL 15+ con Dapper (Npgsql) y funciones |
 | Archivos | Azure Blob Storage (contenedor privado y SAS) |
 | Correo | AWS SES v2 |
 | Autenticación | JWT propio en cookie `HttpOnly`, `PasswordHasher` de ASP.NET Core |
-| Pruebas | xUnit v3, Testcontainers (MySQL en Docker), NSubstitute |
+| Pruebas | xUnit v3, Testcontainers (PostgreSQL en Docker), NSubstitute |
 | Contrato API | OpenAPI nativo de .NET y `openapi-typescript` |
 | Despliegue | Una sola Azure Web App; la API sirve el build de React |
 
@@ -68,7 +68,7 @@ DataHub/
 ├── .claude/           # subagentes: backend, frontend, qa
 ├── docs/              # PRD.md y STATUS.md
 ├── api/               # solución .NET 10, se abre con Visual Studio 2026
-├── db/                # Tablas/, Procedimientos/, Migraciones/, Semillas/
+├── db/                # Migraciones/, Semillas/ (mysql/: versión anterior, solo referencia)
 └── web/               # app React, se abre con VS Code
 ```
 
@@ -76,8 +76,12 @@ DataHub/
 
 - .NET SDK 10 y Visual Studio 2026 (backend).
 - Node.js 22 y VS Code (frontend).
-- Acceso a un MySQL 8.0.16 o superior, con base y tablas en `utf8mb4_0900_ai_ci`.
-- Docker Desktop, solo para `dotnet test` (las pruebas crean un MySQL temporal).
+- Acceso al proyecto de Supabase, o un PostgreSQL 15 o superior propio (con ICU, que traen los
+  instaladores oficiales).
+- Para `dotnet test`: Docker Desktop (crea un PostgreSQL y un Azurite temporales) o la variable
+  `DATAHUB_PRUEBAS_PG` con la cadena de un servidor donde tu usuario pueda crear bases, p. ej.
+  `Host=localhost;Port=5432;Username=datahub_dev;Database=postgres` (la clave sale de `pgpass.conf`).
+  Sin Docker, las pruebas de archivos (Azurite) fallan.
 
 ## Guía de arranque
 
@@ -91,14 +95,28 @@ git checkout develop
 
 **2. Base de datos**
 
-Si el equipo comparte la base, ya está creada y al día: solo ejecuta la semilla (punto 3) si
-necesitas tu propio usuario. Para una base nueva:
+La base compartida vive en **Supabase** (PostgreSQL administrado). Si ya está creada y al día,
+solo ejecuta la semilla (punto 3) si necesitas tu propio usuario.
 
-1. Crear la base con la collation del proyecto:
-   `CREATE DATABASE DataHub CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`
-2. Ejecutar en orden de nombre todos los scripts de `db/Migraciones/` (cliente que entienda
-   `DELIMITER`: MySQL Workbench, HeidiSQL o la consola `mysql`).
-3. Editar `@correo`, `@nombre` y `@urlBase` (local: `http://localhost:5173`) en
+**En Supabase** (proyecto nuevo):
+
+1. En **SQL Editor**, ejecutar en orden de nombre cada script de `db/Migraciones/` (pegar el
+   contenido completo y **Run**). Son re-ejecutables. `_03_supabase_seguridad` cierra las tablas
+   y funciones a la API REST de Supabase (llave `anon`): es obligatorio.
+2. Semilla del punto 3 en el mismo SQL Editor.
+3. Cadena de conexión: **Connect** → **Session pooler** (IPv4, puerto 5432; no usar el
+   *Transaction pooler* 6543). En formato Npgsql:
+   `Host=<host del pooler>;Port=5432;Database=postgres;Username=postgres.<ref del proyecto>;Password=<clave>;SSL Mode=Require`
+
+**En un PostgreSQL propio** (local o servidor):
+
+1. Crear el usuario y la base (como `postgres`):
+   `CREATE ROLE datahub_dev LOGIN PASSWORD '<clave>';` y
+   `CREATE DATABASE datahub OWNER datahub_dev ENCODING 'UTF8' TEMPLATE template0;`
+   Luego, en la base `datahub`: `CREATE EXTENSION IF NOT EXISTS unaccent;`
+2. Ejecutar en orden de nombre los scripts de `db/Migraciones/` con `psql -d datahub -f <archivo>`
+   (o pgAdmin/DBeaver). Son re-ejecutables.
+3. Editar correo, nombre y URL base (local: `http://localhost:5173`) en el bloque `datos` de
    `db/Semillas/super_admin.sql`, ejecutarlo y abrir el enlace que devuelve para definir la
    contraseña (vale 72 h). El mismo script sirve en producción con la URL de la Web App.
 
@@ -118,7 +136,7 @@ Contenido (reemplaza los valores por los que te pasó tu compañero):
 
 ```json
 {
-  "ConnectionStrings:DataHub": "<cadena de conexión que te pasó tu compañero>",
+  "ConnectionStrings:DataHub": "Host=localhost;Port=5432;Database=datahub;Username=datahub_dev;Password=<clave>",
   "Jwt:Clave": "<llave JWT que te pasó tu compañero>"
 }
 ```

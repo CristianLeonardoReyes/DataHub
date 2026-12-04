@@ -1,22 +1,21 @@
-using System.Data;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using DataGlobal.DataHub.Services.Seguridad;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Tests.Integration;
 
-public class UsuariosTests : IClassFixture<MySqlFixture>, IAsyncDisposable
+public class UsuariosTests : IClassFixture<BaseDatosFixture>, IAsyncDisposable
 {
     private const string Clave = "ClaveSegura@123";
-    private readonly MySqlFixture _db;
+    private readonly BaseDatosFixture _db;
     private readonly ApiFactory _factory;
     private readonly HttpClient _http;
 
-    public UsuariosTests(MySqlFixture db)
+    public UsuariosTests(BaseDatosFixture db)
     {
         _db = db;
         _factory = new ApiFactory(db.ConnectionString);
@@ -70,11 +69,11 @@ public class UsuariosTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     {
         var correo = Correo();
         var token = TokenUtil.Generar();
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var id = await cn.ExecuteScalarAsync<long>(
-            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin'); SELECT LAST_INSERT_ID();", new { correo });
+            "INSERT INTO Usuario (Correo, Nombre, Perfil) VALUES (@correo, 'Pendiente', 'super_admin') RETURNING Id;", new { correo });
         await cn.ExecuteAsync(
-            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 72 HOUR))",
+            "INSERT INTO UsuarioToken (UsuarioId, Tipo, TokenHash, FechaExpiracion) VALUES (@id, 'invitacion', @hash, utc_ahora() + interval '72 hours')",
             new { id, hash = TokenUtil.Hash(token) });
         Assert.Equal(HttpStatusCode.NoContent, (await AceptarAsync(token)).StatusCode);
         return await LoginCookieAsync(correo);
@@ -206,14 +205,15 @@ public class UsuariosTests : IClassFixture<MySqlFixture>, IAsyncDisposable
     [Fact]
     public async Task El_ultimo_admin_activo_no_se_puede_desactivar_ni_degradar()
     {
-        // Con la API el actor siempre es un Admin activo, así que la regla solo se alcanza con una carrera: se prueba el SP.
+        // Con la API el actor siempre es un Admin activo, así que la regla solo se alcanza con una carrera: se prueba la función.
         var (correoA, adminA) = await AdminAsync();
         var guidA = await GuidDeAsync(adminA, correoA);
-        await using var cn = new MySqlConnection(_db.ConnectionString);
+        await using var cn = new NpgsqlConnection(_db.ConnectionString);
         var clienteId = await cn.ExecuteScalarAsync<long>("SELECT ClienteId FROM Usuario WHERE Correo = @correoA", new { correoA });
 
-        async Task<int> Llamar(string perfil, bool activo) => await cn.ExecuteScalarAsync<int>("usu_editarPerfilEstado",
-            new { p_ClienteId = clienteId, p_ActorId = 0L, p_Guid = guidA, p_Perfil = perfil, p_Activo = activo }, commandType: CommandType.StoredProcedure);
+        async Task<int> Llamar(string perfil, bool activo) => await cn.ExecuteScalarAsync<int>(
+            "SELECT * FROM usu_editarPerfilEstado(p_ClienteId => @p_ClienteId, p_ActorId => @p_ActorId, p_Guid => @p_Guid, p_Perfil => @p_Perfil, p_Activo => @p_Activo)",
+            new { p_ClienteId = clienteId, p_ActorId = 0L, p_Guid = guidA, p_Perfil = perfil, p_Activo = activo });
 
         Assert.Equal(4, await Llamar("admin", false));
         Assert.Equal(4, await Llamar("colaborador", true));

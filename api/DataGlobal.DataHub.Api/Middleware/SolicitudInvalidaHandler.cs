@@ -1,7 +1,7 @@
 using DataGlobal.DataHub.Common.Models;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
-using MySqlConnector;
+using Npgsql;
 
 namespace DataGlobal.DataHub.Api.Middleware;
 
@@ -10,8 +10,8 @@ public class SolicitudInvalidaHandler(IProblemDetailsService problemas) : IExcep
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext ctx, Exception ex, CancellationToken ct)
     {
-        if (ex is MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry } mysql) ex = Duplicado(mysql, ctx.Request.Path);
-        if (ex is MySqlException { SqlState: "45000" })
+        if (ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg) ex = Duplicado(pg, ctx.Request.Path);
+        if (ex is PostgresException { SqlState: "45000" })
         {
             ctx.Response.StatusCode = 503;
             return await problemas.TryWriteAsync(new ProblemDetailsContext
@@ -35,13 +35,14 @@ public class SolicitudInvalidaHandler(IProblemDetailsService problemas) : IExcep
         return await problemas.TryWriteAsync(new ProblemDetailsContext { HttpContext = ctx, ProblemDetails = problema });
     }
 
-    /// <summary>Clave duplicada por una carrera entre altas: 409 según el índice, sin el texto de MySQL (puede llevar el valor).</summary>
-    private static ConflictoException Duplicado(MySqlException ex, PathString ruta)
+    /// <summary>Clave duplicada por una carrera entre altas: 409 según la restricción, sin el texto de la base (puede llevar el valor).</summary>
+    private static ConflictoException Duplicado(PostgresException ex, PathString ruta)
     {
-        var indice = ex.Message;
-        if (indice.Contains("UQ_Cliente_Nombre")) return new("Ya existe un cliente con ese nombre.", "nombre");
-        if (indice.Contains("UQ_Cliente_Slug")) return new("Ya existe un cliente con ese slug.", "slug");
-        if (indice.Contains("UQ_Usuario_Correo"))
+        // PostgreSQL guarda el nombre de la restricción en minúsculas (uq_cliente_nombre).
+        var indice = ex.ConstraintName ?? "";
+        if (indice.Equals("UQ_Cliente_Nombre", StringComparison.OrdinalIgnoreCase)) return new("Ya existe un cliente con ese nombre.", "nombre");
+        if (indice.Equals("UQ_Cliente_Slug", StringComparison.OrdinalIgnoreCase)) return new("Ya existe un cliente con ese slug.", "slug");
+        if (indice.Equals("UQ_Usuario_Correo", StringComparison.OrdinalIgnoreCase))
             return new("Ya existe un usuario con ese correo.", ruta.StartsWithSegments("/api/v1/clientes") ? "correoAdmin" : "correo");
         return new("Ya existe un registro con esos datos.");
     }
